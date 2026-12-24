@@ -85,7 +85,10 @@ public sealed class CliTests : IDisposable
         Assert.Equal(1, worseCode);
         Assert.Contains("big → small: 2 → 1 of 2 pass", worse);
         Assert.Contains("Broke (1)\n  sum\n      number is 43 — Its final number is 42.", worse.ReplaceLineEndings("\n"));
-        Assert.Contains("<!doctype html>", File.ReadAllText(Path.Combine(_folder.Path, "out", "report.html")));
+        var report = File.ReadAllText(Path.Combine(_folder.Path, "out", "report.html"));
+        Assert.Contains("<!doctype html>", report);
+        Assert.Contains("--surface-1:#071d16", report);
+        Assert.DoesNotContain("/*! house.css */", report);
         Assert.Equal(0, betterCode);
         Assert.Contains("Fixed (1)\n  sum", better.ReplaceLineEndings("\n"));
         Assert.Equal(0, sameCode);

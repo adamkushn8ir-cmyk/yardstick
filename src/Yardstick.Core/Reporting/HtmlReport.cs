@@ -62,11 +62,18 @@ public static class HtmlReport
         ? null
         : new { status = result.Status, passRate = result.PassRate, attempts = result.Attempts.Select(attempt => new { attempt.Answer, attempt.LatencyMs, attempt.Error, attempt.Passed, attempt.Checks }) };
 
+    /// <summary>Where the template says the shared look goes. The look itself is one file, house.css.</summary>
+    private const string HouseStyleMarker = "/*! house.css */";
+
+    // A report is one file that opens anywhere, so the look is written into it, lettering included.
     private static readonly Lazy<string> Template = new(() =>
+        Read("report.html").Replace(HouseStyleMarker, Read("house.css"), StringComparison.Ordinal));
+
+    private static string Read(string file)
     {
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Yardstick.Reporting.report.html")
-            ?? throw new InvalidOperationException("The report template is missing from this build.");
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Yardstick.Reporting." + file)
+            ?? throw new InvalidOperationException($"The report is missing {file} from this build.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
-    });
+    }
 }
