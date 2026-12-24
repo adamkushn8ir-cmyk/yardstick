@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Yardstick.Cli/Yardstick.Cli.csproj" />
+    <Project Path="src/Yardstick.Core/Yardstick.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Yardstick.Tests/Yardstick.Tests.csproj" />
+  </Folder>
+</Solution>

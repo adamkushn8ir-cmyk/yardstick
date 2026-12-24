@@ -1,0 +1,15 @@
+# Two small open models running on this computer with llama.cpp. See the README for how to start them.
+models:
+  qwen-1.5b:
+    url: http://localhost:8001/v1
+    model: qwen2.5-1.5b-instruct
+
+  qwen-0.5b:
+    url: http://localhost:8002/v1
+    model: qwen2.5-0.5b-instruct
+
+  # A model trained with FrontierForge, which continues text and was not trained to chat.
+  shakespeare:
+    provider: openai-completions
+    url: http://localhost:5050/v1
+    model: shakespeare

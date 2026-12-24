@@ -1,0 +1,27 @@
+# Checks on a model that was trained on Shakespeare's plays and nothing else.
+# It cannot answer questions, so the checks are about the shape of what it writes.
+name: Shakespeare
+defaults:
+  temperature: 0.7
+  max_tokens: 60
+
+cases:
+  - id: writes-a-speech
+    prompt: "ROMEO:"
+    checks:
+      - min_words: 15
+      - regex: '\n'
+
+  - id: knows-the-cast
+    prompt: |
+      First Citizen:
+      Before we proceed any further, hear me speak.
+
+    checks:
+      - regex: '^[A-Z][A-Za-z ]+:$'
+
+  - id: sounds-like-the-plays
+    prompt: "KING RICHARD III:\nNow is the winter of"
+    checks:
+      - contains_any: [thou, thy, thee, lord, king, "my "]
+      - not_contains: [internet, computer, "\uFFFD"]
