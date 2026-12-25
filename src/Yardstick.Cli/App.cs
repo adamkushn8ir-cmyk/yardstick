@@ -16,6 +16,9 @@ public sealed class App(TextWriter output, TextWriter errors, string workingDire
           run <suite.yaml> --model <name>     Ask every question and check the answers
               [--repeat 3] [--concurrency 4] [--tag <tag>] [--judge <model>]
               [--compare-to <run.json>] [--report <file.html>] [--out <run.json>] [--no-cache]
+          matrix <suite.yaml> --models a,b,c  Ask several models the same questions, side by side
+              [--report <grid.html>] [--repeat 3] [--tag <tag>] [--no-cache]
+          matrix <run.json> <run.json> ...    The same grid from runs already saved  [--report <grid.html>]
           compare <before.json> <after.json>  Show what broke and what was fixed  [--report <file.html>]
           report <run.json>                   Write a run as a web page  [--compare-to <run.json>] [--out <file.html>]
           checks                              List the checks a case can use
@@ -37,6 +40,7 @@ public sealed class App(TextWriter output, TextWriter errors, string workingDire
             return args[0] switch
             {
                 "run" => await RunSuiteAsync(arguments, cancellation),
+                "matrix" => await MatrixAsync(arguments, cancellation),
                 "compare" => Compare(arguments),
                 "report" => Report(arguments),
                 "checks" => Checks(),
@@ -96,6 +100,100 @@ public sealed class App(TextWriter output, TextWriter errors, string workingDire
         return PrintComparison(RunComparison.Of(before, run));
     }
 
+    /// <summary>One suite, several models, one grid: which questions each gets right, and what each costs in time.</summary>
+    private async Task<int> MatrixAsync(Arguments arguments, CancellationToken cancellation)
+    {
+        var first = arguments.Positional(0, "a suite file, or two or more saved runs");
+        List<RunResult> runs = [];
+        IReadOnlyDictionary<string, ModelTarget>? targets = null;
+
+        if (first.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            runs.AddRange(arguments.Positionals.Select(path => RunResult.Load(Resolve(path))));
+            if (runs.Count < 2) throw new SuiteException("A grid needs at least two runs to lay side by side.");
+        }
+        else
+        {
+            var suite = SuiteLoader.LoadFile(Resolve(first));
+            targets = ModelTargets.LoadFile(Resolve(arguments.Option("config") ?? ModelTargets.FileName));
+            // Without --models, every model in yardstick.yaml sits the test.
+            var names = arguments.Option("models") is { } listed ? listed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [.. targets.Keys];
+            if (names.Length < 2) throw new SuiteException("A grid needs at least two models. Name them with --models a,b.");
+            if (names.Distinct().Count() != names.Length) throw new SuiteException("--models names the same model twice.");
+            var chosen = names.Select(name => Find(targets, name)).ToArray();
+            var cache = arguments.Flag("no-cache") ? null : Resolve(Path.Combine(".yardstick", "cache"));
+            var options = new RunOptions { Repeat = arguments.Whole("repeat") ?? 1, Concurrency = arguments.Whole("concurrency") ?? 4, Tags = arguments.Options("tag") };
+
+            using var client = new HttpClient(http ?? new HttpClientHandler(), disposeHandler: http is null) { Timeout = TimeSpan.FromMinutes(5) };
+            var judgeName = arguments.Option("judge") ?? suite.JudgeModel;
+            var judge = judgeName is null ? null : ModelClients.Create(Find(targets, judgeName), client, cache);
+            output.WriteLine($"{suite.Name} · {chosen.Length} models");
+            output.WriteLine();
+            foreach (var target in chosen)
+            {
+                // One model at a time: a local model answering for two runs at once would make both look slow.
+                var run = await new Runner(ModelClients.Create(target, client, cache), judge).RunAsync(suite, target, options, null, cancellation);
+                var saved = Resolve(Path.Combine("runs", run.Id + ".json"));
+                run.Save(saved);
+                runs.Add(run);
+                output.WriteLine($"  {target.Name}  {run.Summary.Passed} of {run.Summary.Cases} pass  ·  saved {Path.GetRelativePath(workingDirectory, saved)}");
+            }
+            output.WriteLine();
+        }
+
+        PrintMatrix(runs);
+        if (arguments.Option("report") is { } path)
+        {
+            var full = Resolve(path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, HtmlReport.RenderMatrix(runs, targets));
+            output.WriteLine($"Wrote {Path.GetRelativePath(workingDirectory, full)}");
+        }
+        return 0;
+    }
+
+    private void PrintMatrix(IReadOnlyList<RunResult> runs)
+    {
+        var ids = runs.SelectMany(run => run.Cases.Select(testCase => testCase.Id)).Distinct(StringComparer.Ordinal).ToArray();
+        var names = runs.Select(run => run.Model).ToArray();
+        if (runs.Select(run => run.SuiteFingerprint).Distinct().Count() > 1)
+        {
+            output.WriteLine("These runs did not all sit the same wording of the test.");
+            output.WriteLine();
+        }
+        var first = Math.Max(ids.Max(id => id.Length), "typical answer".Length) + 2;
+        var widths = names.Select((name, index) => Math.Max(Math.Max(name.Length, $"{runs[index].Summary.MedianLatencyMs:N0} ms".Length), $"{runs[index].Summary.Passed} of {runs[index].Summary.Cases}".Length) + 2).ToArray();
+
+        output.WriteLine((new string(' ', first) + string.Concat(names.Select((name, index) => Centre(name, widths[index])))).TrimEnd());
+        foreach (var id in ids)
+        {
+            var line = id.PadRight(first);
+            for (var index = 0; index < runs.Count; index++)
+            {
+                var (mark, tint) = runs[index].Cases.FirstOrDefault(testCase => testCase.Id == id)?.Status switch
+                {
+                    CaseStatus.Passed => ("✓", "32"),
+                    CaseStatus.Flaky => ("~", "33"),
+                    CaseStatus.Failed => ("✗", "31"),
+                    _ => ("·", "0"),
+                };
+                // Padded before it is coloured, so the colour codes do not throw the columns out.
+                var padded = Centre(mark, widths[index]);
+                line += padded.Replace(mark, Paint(mark, tint));
+            }
+            output.WriteLine(line.TrimEnd());
+        }
+        output.WriteLine();
+        output.WriteLine("pass".PadRight(first) + string.Concat(runs.Select((run, index) => Centre($"{run.Summary.Passed} of {run.Summary.Cases}", widths[index]))).TrimEnd());
+        output.WriteLine("typical answer".PadRight(first) + string.Concat(runs.Select((run, index) => Centre($"{run.Summary.MedianLatencyMs:N0} ms", widths[index]))).TrimEnd());
+
+        static string Centre(string text, int width)
+        {
+            var left = (width - text.Length) / 2;
+            return new string(' ', left) + text + new string(' ', width - text.Length - left);
+        }
+    }
+
     private int Compare(Arguments arguments)
     {
         var (earlier, later) = (arguments.Positional(0, "the earlier run"), arguments.Positional(1, "the later run"));
@@ -127,6 +225,10 @@ public sealed class App(TextWriter output, TextWriter errors, string workingDire
             - similar_to: "reference answer"  shares most of its wording   (at_least: 0.5)
             - max_latency_ms: 2000            came back in time
             - judge: "Is polite"              a second model decides   (needs judge_model)
+            - calls: book_court               asks for this tool   (with: { court: 3 } for what it passes; needs tools:)
+            - calls_nothing: true             answers in words and calls no tool
+
+            A case with 'turns:' is a conversation. Each turn is 'user:' or 'tool:', with its own checks.
             """);
         return 0;
     }

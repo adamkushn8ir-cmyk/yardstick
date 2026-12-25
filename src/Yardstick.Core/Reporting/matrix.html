@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}} · Yardstick</title>
+<style>
+/*! house.css */
+main { max-width: 1180px; margin: 0 auto; padding: 0 24px 64px; }
+  h1 { margin: 0; padding: 28px 0 20px; font: 600 40px/1 var(--font-display); text-transform: uppercase; letter-spacing: .01em; }
+  .note { color: var(--caution); font-size: 13px; margin: -8px 0 16px; }
+  .filters { margin-bottom: 14px; }
+  .filters button span { font-family: var(--font-mono); opacity: .7; margin-left: 6px; }
+  .grid { overflow-x: auto; padding: 0; }
+  table { border-collapse: collapse; width: 100%; min-width: 720px; table-layout: fixed; font-size: 14px; }
+  th, td { padding: 0; border-bottom: 1px solid var(--line); text-align: left; }
+  thead th { vertical-align: bottom; padding: 16px 14px 14px; background: var(--surface-2); position: sticky; top: 0; }
+  thead th:first-child { width: 36%; }
+  .model { font-weight: 600; font-size: 15px; white-space: nowrap; }
+  .model small { display: block; color: var(--text-muted); font: 400 12px var(--font-mono); margin-top: 2px; }
+  .score { display: flex; align-items: baseline; gap: 6px; margin: 8px 0 6px; }
+  .score b { font: 600 34px/.92 var(--font-display); font-variant-numeric: tabular-nums; }
+  .score span { color: var(--text-secondary); font-weight: 400; font-size: 13px; }
+  .meter { display: flex; height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-sunken); }
+  .meter i { display: block; height: 100%; }
+  .meter .pass { background: var(--accent); } .meter .flaky { background: var(--caution); } .meter .fail { background: var(--negative); }
+  .facts { margin-top: 8px; color: var(--text-muted); font: 400 12px var(--font-mono); white-space: nowrap; }
+  .best .score b { color: var(--accent); }
+  td.id { padding: 10px 14px; }
+  td.id b { display: block; font: 500 13px var(--font-mono); }
+  td.id span { display: block; color: var(--text-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.cell button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 54px; padding: 8px 14px; cursor: pointer; }
+  td.cell button:hover, td.cell button[aria-expanded=true] { background: var(--surface-3); }
+  td.cell button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .mark { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+  .passed .mark { background: var(--positive-wash); color: var(--positive); }
+  .failed .mark { background: var(--negative-wash); color: var(--negative); }
+  .flaky .mark { background: var(--caution-wash); color: var(--caution); }
+  .missing .mark { color: var(--text-disabled); }
+  .why { color: var(--text-muted); font-size: 12.5px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  tr.open td { border-bottom-color: transparent; }
+  tr.detail td { padding: 0 14px 16px; vertical-align: top; }
+  .label { margin: 4px 0 6px; }
+  .answer { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 8px 12px; font-size: 13px; }
+  .call { width: fit-content; max-width: 100%; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-0); font: 500 12px var(--font-mono); overflow-wrap: anywhere; }
+  .call::before { content: "calls "; color: var(--text-muted); }
+  .said { margin: 8px 0 4px; color: var(--text-secondary); font-size: 13px; white-space: pre-wrap; }
+  .said::before { content: "› "; color: var(--text-muted); }
+  .said.tool { font-family: var(--font-mono); font-size: 12px; } .said.tool::before { content: "tool › "; }
+  ul.checks { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; }
+  ul.checks li { padding: 1px 0 1px 20px; position: relative; }
+  ul.checks li::before { position: absolute; left: 2px; font-weight: 700; }
+  ul.checks li.ok::before { content: "✓"; color: var(--positive); } ul.checks li.no::before { content: "✗"; color: var(--negative); }
+  ul.checks li.no { color: var(--negative); } ul.checks li small { color: var(--text-muted); font-size: 12.5px; }
+  .empty { color: var(--text-muted); padding: 24px 14px; }
+</style>
+</head>
+<body>
+<header class="hs-bar">
+  <div class="hs-name">Yardstick</div>
+  <div class="hs-kicker" id="sub"></div>
+</header>
+<main>
+  <h1 id="title"></h1>
+  <div id="note"></div>
+  <div class="filters hs-seg" id="filters" role="group" aria-label="Show"></div>
+  <div class="grid hs-block"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+</main>
+<script id="data" type="application/json">/*DATA*/null</script>
+<script>
+const data = JSON.parse(document.getElementById('data').textContent);
+const esc = text => String(text ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ms = value => value >= 10000 ? (value / 1000).toFixed(1) + ' s' : Math.round(value).toLocaleString() + ' ms';
+const marks = { passed: '✓', failed: '✗', flaky: '~', missing: '·' };
+
+document.getElementById('title').textContent = data.suite;
+document.getElementById('sub').textContent = `${data.models.length} models · ${data.cases.length} cases`;
+if (!data.sameTest) document.getElementById('note').innerHTML = '<div class="note">These runs did not all sit the same wording of the test.</div>';
+
+const most = Math.max(...data.models.map(m => m.summary.passed));
+document.getElementById('head').innerHTML = '<tr><th></th>' + data.models.map(m => {
+  const s = m.summary, total = Math.max(1, s.cases);
+  return `<th class="${s.passed === most ? 'best' : ''}"><div class="model">${esc(m.model)}${m.modelId !== m.model ? `<small>${esc(m.modelId)}</small>` : ''}</div>
+    <div class="score"><b>${s.passed}</b><span>of ${s.cases}</span></div>
+    <div class="meter" role="img" aria-label="${s.passed} pass, ${s.flaky} flaky, ${s.failed} fail"><i class="pass" style="width:${100 * s.passed / total}%"></i><i class="flaky" style="width:${100 * s.flaky / total}%"></i><i class="fail" style="width:${100 * s.failed / total}%"></i></div>
+    <div class="facts">${ms(s.medianLatencyMs)}${m.cost != null ? ' · $' + m.cost.toFixed(m.cost < 1 ? 4 : 2) : ''}</div></th>`;
+}).join('') + '</tr>';
+
+const statusOf = cell => cell ? cell.status : 'missing';
+const kind = c => { const s = new Set(c.cells.map(statusOf)); return s.size > 1 ? 'split' : s.has('passed') ? 'all' : 'none'; };
+const filters = [['every', 'All'], ['split', 'They disagree'], ['none', 'None pass'], ['all', 'All pass']];
+let showing = 'every', open = null;
+
+function why(cell) {
+  if (!cell || cell.status === 'passed') return '';
+  const failing = cell.attempts.flatMap(a => a.error ? [{ check: a.error }] : a.checks.filter(k => !k.passed))[0];
+  return failing ? esc(failing.detail || failing.check) : '';
+}
+function detail(cell) {
+  if (!cell) return '<div class="said">Not in this run.</div>';
+  const a = cell.attempts.find(x => !x.passed) || cell.attempts[0];
+  const checks = list => `<ul class="checks">${list.map(k => `<li class="${k.passed ? 'ok' : 'no'}">${esc(k.check)}${k.detail ? ` <small>${esc(k.detail)}</small>` : ''}</li>`).join('')}</ul>`;
+  const calls = list => (list || []).map(call => `<div class="call">${esc(call)}</div>`).join('');
+  const said = x => (x.answer ? `<div class="answer">${esc(x.answer)}</div>` : (x.calls || []).length ? '' : '<div class="answer"><i>(empty)</i></div>') + calls(x.calls);
+  if (a.error) return `<div class="answer">${esc(a.error)}</div>`;
+  return a.turns ? a.turns.map(t => `<div class="said ${t.role}">${esc(t.said)}</div>${t.reached ? said(t) : ''}${checks(t.checks)}`).join('') : said(a) + checks(a.checks);
+}
+function draw() {
+  document.getElementById('filters').innerHTML = filters
+    .map(([key, name]) => [key, name, key === 'every' ? data.cases.length : data.cases.filter(c => kind(c) === key).length])
+    .filter(([key, , n]) => key === 'every' || n > 0)
+    .map(([key, name, n]) => `<button data-filter="${key}" aria-pressed="${showing === key}">${name}<span>${n}</span></button>`).join('');
+  const shown = data.cases.filter(c => showing === 'every' || kind(c) === showing);
+  document.getElementById('rows').innerHTML = shown.map(c => {
+    const row = `<tr class="${open === c.id ? 'open' : ''}"><td class="id"><b>${esc(c.id)}</b><span>${esc(c.prompt.split('\n')[0])}</span></td>` + c.cells.map(cell => {
+      const s = statusOf(cell);
+      return `<td class="cell ${s}"><button data-case="${esc(c.id)}" aria-expanded="${open === c.id}"><span class="mark">${marks[s]}</span><span class="why">${why(cell)}</span></button></td>`;
+    }).join('') + '</tr>';
+    return open !== c.id ? row : row + `<tr class="detail"><td><div class="label hs-kicker">Asked</div><div class="said" style="white-space:pre-wrap">${esc(c.prompt)}</div></td>${c.cells.map(cell => `<td>${detail(cell)}</td>`).join('')}</tr>`;
+  }).join('') || `<tr><td class="empty" colspan="${data.models.length + 1}">None</td></tr>`;
+}
+document.getElementById('filters').onclick = event => { const b = event.target.closest('button'); if (b) { showing = b.dataset.filter; draw(); } };
+document.getElementById('rows').onclick = event => { const b = event.target.closest('button[data-case]'); if (b) { open = open === b.dataset.case ? null : b.dataset.case; draw(); } };
+draw();
+</script>
+</body>
+</html>

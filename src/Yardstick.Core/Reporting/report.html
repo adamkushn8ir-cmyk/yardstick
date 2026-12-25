@@ -47,6 +47,15 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 24px 64px; }
   ul.checks li.ok::before { content: "✓"; color: var(--positive); } ul.checks li.no::before { content: "✗"; color: var(--negative); }
   ul.checks li.no { color: var(--negative); } ul.checks li small { color: var(--text-muted); font-size: 13px; }
   .tries { color: var(--text-muted); font-size: 13px; margin-top: 6px; }
+  .call { justify-self: start; max-width: 100%; width: fit-content; margin-top: 6px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-0); font: 500 13px var(--font-mono); overflow-wrap: anywhere; }
+  .call::before { content: "calls "; color: var(--text-muted); }
+  .turn { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .turn:first-child { border-top: 0; padding-top: 0; }
+  .turn .said { justify-self: end; max-width: 86%; padding: 8px 14px; border-radius: var(--radius-md); background: var(--selected-bg); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+  .turn .said.tool { background: var(--surface-0); border: 1px dashed var(--line-strong); font: 500 13px var(--font-mono); }
+  .turn .said.tool::before { content: "tool gave back  "; color: var(--text-muted); }
+  .turn .answer { justify-self: start; max-width: 86%; }
+  .turn.unreached { opacity: .55; }
   .note { color: var(--caution); font-size: 13px; }
   .empty { color: var(--text-muted); padding: 24px 4px; }
   @media (max-width: 640px) { .case summary { grid-template-columns: 96px 1fr; } .why { grid-column: 1 / -1; } }
@@ -111,11 +120,21 @@ function result(label, r) {
   const a = r.attempts[0];
   // With several tries, the first one that failed is the one worth reading.
   const shown = r.attempts.find(x => !x.passed) || a;
+  const checks = list => `<ul class="checks">${list.map(k => `<li class="${k.passed ? 'ok' : 'no'}">${esc(k.check)}${k.detail ? ` <small>${esc(k.detail)}</small>` : ''}</li>`).join('')}</ul>`;
+  const calls = list => (list || []).map(call => `<div class="call">${esc(call)}</div>`).join('');
+  const said = x => (x.answer ? `<div class="answer">${esc(x.answer)}</div>` : (x.calls || []).length ? '' : '<div class="answer"><i>(empty)</i></div>') + calls(x.calls);
+  // A conversation is shown as it went: what was said to the model, what it said back, and the checks on that.
+  const body = shown.turns
+    ? shown.turns.map(t => `<div class="turn ${t.reached ? '' : 'unreached'}"><div class="said ${t.role}">${esc(t.said)}</div>${t.reached ? said(t) : ''}${checks(t.checks)}</div>`).join('')
+    : (shown.error ? '' : said(shown)) + checks(shown.checks);
   return `<div>${label ? `<div class="label hs-kicker">${label}</div>` : ''}
-    ${shown.error ? `<div class="answer note">${esc(shown.error)}</div>` : `<div class="answer">${esc(shown.answer) || '<i>(empty)</i>'}</div>`}
-    <ul class="checks">${shown.checks.map(k => `<li class="${k.passed ? 'ok' : 'no'}">${esc(k.check)}${k.detail ? ` <small>${esc(k.detail)}</small>` : ''}</li>`).join('')}</ul>
+    ${shown.error ? `<div class="answer note">${esc(shown.error)}</div>` : ''}
+    ${body}
     ${r.attempts.length > 1 ? `<div class="tries">Passed ${r.attempts.filter(x => x.passed).length} of ${r.attempts.length} tries</div>` : ''}</div>`;
 }
+
+// A conversation shows what was asked turn by turn, so it is not said again above it.
+const talk = r => r.attempts.some(a => a.turns);
 
 function draw() {
   document.getElementById('filters').innerHTML = filters
@@ -128,7 +147,7 @@ function draw() {
     const failing = now.attempts.flatMap(a => a.error ? [{ check: a.error }] : a.checks.filter(k => !k.passed))[0];
     const why = failing ? esc(failing.check) + (failing.detail ? ' — ' + esc(failing.detail) : '') : esc(c.prompt.split('\n')[0]);
     return `<details class="case hs-block"><summary><span class="hs-badge chip ${group}">${names[group]}</span><span class="id">${esc(c.id)}</span><span class="why">${why}</span></summary>
-      <div class="body"><div><div class="label hs-kicker">Asked</div><div class="prompt">${esc(c.prompt)}</div>${c.reworded ? '<div class="note">This case was reworded between the two runs.</div>' : ''}</div>
+      <div class="body">${talk(now) && !c.reworded ? '' : `<div>${talk(now) ? '' : `<div class="label hs-kicker">Asked</div><div class="prompt">${esc(c.prompt)}</div>`}${c.reworded ? '<div class="note">This case was reworded between the two runs.</div>' : ''}</div>`}
       <div class="columns">${comparing ? result('Before', c.before) + result('After', c.after) : result('', c.after)}</div></div></details>`;
   }).join('') || '<div class="empty">None</div>';
 }

@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Reporting/report.html" LogicalName="Yardstick.Reporting.report.html" />
+    <EmbeddedResource Include="Reporting/matrix.html" LogicalName="Yardstick.Reporting.matrix.html" />
     <EmbeddedResource Include="Reporting/house.css" LogicalName="Yardstick.Reporting.house.css" />
     <InternalsVisibleTo Include="Yardstick.Tests" />
   </ItemGroup>

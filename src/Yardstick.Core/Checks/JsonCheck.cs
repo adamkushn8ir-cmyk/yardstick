@@ -51,7 +51,7 @@ public sealed class JsonCheck(IReadOnlyDictionary<string, object?> expected) : T
     }
 
     /// <summary>Follows a dotted path such as <c>items.0.name</c>.</summary>
-    private static bool TryFollow(JsonElement element, string path, out JsonElement found)
+    internal static bool TryFollow(JsonElement element, string path, out JsonElement found)
     {
         found = element;
         foreach (var part in path.Split('.'))
@@ -78,7 +78,7 @@ public sealed class JsonCheck(IReadOnlyDictionary<string, object?> expected) : T
     /// Types count, because code reading the JSON will care: <c>court: 3</c> wants the number 3 and
     /// is not satisfied by the text "3". Write <c>court: "3"</c> to ask for text.
     /// </summary>
-    private static bool Same(JsonElement actual, object? wanted)
+    internal static bool Same(JsonElement actual, object? wanted)
     {
         switch (wanted)
         {
@@ -101,7 +101,7 @@ public sealed class JsonCheck(IReadOnlyDictionary<string, object?> expected) : T
         static bool SameText(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string Show(object? value) => value switch
+    internal static string Show(object? value) => value switch
     {
         null => "null",
         List<object> list => "[" + string.Join(", ", list.Select(Show)) + "]",

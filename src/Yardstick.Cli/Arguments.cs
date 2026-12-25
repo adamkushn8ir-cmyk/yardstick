@@ -27,6 +27,9 @@ public sealed class Arguments
         }
     }
 
+    /// <summary>Everything given by position, in order.</summary>
+    public IReadOnlyList<string> Positionals => _positional;
+
     public string Positional(int index, string what) => index < _positional.Count ? _positional[index] : throw new SuiteException($"This command needs {what}.");
     public string? Option(string name) => _options.LastOrDefault(option => option.Name == name).Value;
     public IReadOnlyList<string> Options(string name) => [.. _options.Where(option => option.Name == name).Select(option => option.Value)];

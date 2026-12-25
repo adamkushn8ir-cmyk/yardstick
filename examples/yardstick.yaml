@@ -1,5 +1,9 @@
-# Two small open models running on this computer with llama.cpp. See the README for how to start them.
+# Three sizes of one small open model, running on this computer. See the README for how to start them.
 models:
+  qwen-3b:
+    url: http://localhost:8003/v1
+    model: qwen2.5-3b-instruct
+
   qwen-1.5b:
     url: http://localhost:8001/v1
     model: qwen2.5-1.5b-instruct

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Yardstick.Models;
 
 namespace Yardstick.Running;
 
@@ -56,11 +58,26 @@ public sealed record CaseResult(string Id, string Fingerprint, string Prompt, IR
 
 public enum CaseStatus { Passed, Failed, Flaky }
 
+/// <param name="Answer">What the model said. In a conversation, what it said last.</param>
+/// <param name="LatencyMs">How long an answer took. In a conversation, the average over its answers.</param>
 /// <param name="Error">Set when the model could not be asked at all. Such a try counts as a failure.</param>
-public sealed record AttemptResult(string Answer, double LatencyMs, int? InputTokens, int? OutputTokens, bool FromCache, string? Error, IReadOnlyList<CheckResult> Checks)
+/// <param name="Checks">Every check on this try. In a conversation they are all here, each named with its turn.</param>
+/// <param name="Calls">The tools the model asked for, where it was given any.</param>
+/// <param name="Turns">A conversation, turn by turn: what was said to the model and what it said back.</param>
+public sealed record AttemptResult(
+    string Answer, double LatencyMs, int? InputTokens, int? OutputTokens, bool FromCache, string? Error, IReadOnlyList<CheckResult> Checks,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ToolCall>? Calls = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<TurnResult>? Turns = null)
 {
     public bool Passed => Error is null && Checks.All(check => check.Passed);
 }
+
+/// <param name="Role">Who spoke to the model: <c>user</c>, or <c>tool</c> for a tool's result.</param>
+/// <param name="Reached">False when the conversation stopped before this turn, so the model was never asked.</param>
+public sealed record TurnResult(
+    string Role, string Said, string Answer,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ToolCall>? Calls,
+    IReadOnlyList<CheckResult> Checks, double LatencyMs, bool Reached = true);
 
 public sealed record CheckResult(string Check, bool Passed, string? Detail);
 

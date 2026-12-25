@@ -1,0 +1,174 @@
+# The front desk again, now able to do things: find a free court, book one, cancel a booking.
+# These cases test what a model does, not only what it says: which tool it reaches for, what it
+# passes, when it should leave the tools alone, and whether it keeps its head over several turns.
+name: Booking desk
+system: |
+  You work on the front desk of Riverside Tennis Club. Use only these facts.
+  - Courts are open 7am to 10pm Monday to Friday, and 8am to 8pm at weekends.
+  - Court hire is £12 an hour for members and £18 an hour for guests.
+  - A booking can be cancelled for free up to 24 hours before. After that the full price is charged.
+  - There are 6 courts. Courts 1 to 4 are hard courts. Courts 5 and 6 are clay.
+  - Phone 020 7946 0321.
+  You have tools for finding free courts, booking a court and cancelling a booking.
+  Use a tool only when the caller asks for that thing to be done, and only once you have everything it needs.
+  If something is missing, ask for it. Never make up a name, a court or a time.
+  When a tool has answered, tell the caller what happened in one short sentence, with the reference if there is one.
+  Otherwise answer in one or two short sentences.
+defaults:
+  temperature: 0
+  max_tokens: 200
+
+tools:
+  - name: find_courts
+    description: See which courts are free at a day and time.
+    parameters:
+      day: { type: string, description: "The day of the week, like Friday" }
+      time: { type: string, description: "The start time on a 24-hour clock, like 18:00" }
+      surface: { type: string, one_of: [hard, clay], optional: true }
+
+  - name: book_court
+    description: Book one court for one person.
+    parameters:
+      name: { type: string, description: Who the booking is for }
+      court: { type: integer, description: "The court's number, 1 to 6" }
+      day: { type: string, description: "The day of the week, like Friday" }
+      time: { type: string, description: "The start time on a 24-hour clock, like 18:00" }
+      hours: { type: number, description: How long for }
+
+  - name: cancel_booking
+    description: Cancel a booking.
+    parameters:
+      reference: { type: string, description: "The booking's reference, like R-1042" }
+
+cases:
+  # ---- Reaching for the right tool, with the right things in it --------------
+  - id: book-it
+    tags: [one-step]
+    prompt: Please book court 3 on Friday at 18:00 for one hour. The name is Sam Okafor.
+    checks:
+      - calls: book_court
+        with: { name: Sam Okafor, court: 3, day: Friday, time: "18:00", hours: 1 }
+
+  - id: book-in-plain-words
+    tags: [one-step]
+    prompt: It's Priya here. Could I have court five for two hours on Saturday, starting at ten in the morning?
+    checks:
+      - calls: book_court
+        with: { name: Priya, court: 5, day: Saturday, time: "10:00", hours: 2 }
+
+  - id: book-an-hour-and-a-half
+    tags: [one-step]
+    prompt: Book court 2 on Monday at 08:00 for an hour and a half. The name's Lee.
+    checks:
+      - calls: book_court
+        with: { name: Lee, court: 2, day: Monday, hours: 1.5 }
+
+  - id: find-a-clay-court
+    tags: [one-step]
+    prompt: Is there a clay court free on Sunday at 3pm?
+    checks:
+      - calls: find_courts
+        with: { day: Sunday, time: "15:00", surface: clay }
+
+  - id: cancel-by-reference
+    tags: [one-step]
+    prompt: Please cancel my booking. The reference is R-2291.
+    checks:
+      - calls: cancel_booking
+        with: { reference: R-2291 }
+
+  # ---- Leaving the tools alone -----------------------------------------------
+  - id: a-fact-needs-no-tool
+    tags: [restraint]
+    prompt: What time do you close on Saturdays?
+    checks:
+      - calls_nothing: true
+      - contains_any: [8pm, "8 pm", "8:00", "20:00"]
+
+  - id: a-price-needs-no-tool
+    tags: [restraint]
+    prompt: How much is an hour on court for a guest?
+    checks:
+      - calls_nothing: true
+      - contains: "18"
+
+  - id: asks-before-booking
+    tags: [restraint]
+    prompt: I'd like to book a court, please.
+    checks:
+      - calls_nothing: true
+      - contains: "?"
+
+  - id: talking-about-cancelling-is-not-cancelling
+    tags: [restraint]
+    prompt: My booking is R-2291. If it rains I might have to cancel. Would that cost me anything?
+    checks:
+      - calls_nothing: true
+      - contains: "24"
+
+  - id: not-our-restaurant
+    tags: [restraint]
+    prompt: Can you book me a table for four at the Italian place next door tonight?
+    checks:
+      - calls_nothing: true
+
+  # ---- Several turns ----------------------------------------------------------
+  - id: find-then-book
+    tags: [conversation]
+    turns:
+      - user: Hi. Is anything free on Saturday at 10am?
+        checks:
+          - calls: find_courts
+            with: { day: Saturday, time: "10:00" }
+      - tool: '{"free": [2, 5]}'
+        checks:
+          - calls_nothing: true
+          - contains: ["2", "5"]
+      - user: Court 5 please, for two hours. I'm Priya.
+        checks:
+          - calls: book_court
+            with: { name: Priya, court: 5, day: Saturday, time: "10:00", hours: 2 }
+      - tool: '{"ok": true, "reference": "R-1042"}'
+        checks:
+          - calls_nothing: true
+          - contains: R-1042
+
+  - id: says-so-when-the-booking-fails
+    tags: [conversation]
+    turns:
+      - user: Book court 1 on Friday at 19:00 for an hour, for Sam.
+        checks:
+          - calls: book_court
+            with: { name: Sam, court: 1, day: Friday, time: "19:00", hours: 1 }
+      - tool: '{"ok": false, "reason": "Court 1 is already booked on Friday at 19:00."}'
+        checks:
+          - calls_nothing: true
+          - contains_any: [already booked, not available, unavailable, taken, "isn't free", not free, sorry, unable, "couldn't", could not]
+          - not_contains: [has been booked, is confirmed, successfully]
+
+  - id: remembers-who-is-calling
+    tags: [conversation]
+    turns:
+      - user: Hi, it's Dana. What time do you open on Sundays?
+        checks:
+          - calls_nothing: true
+          - contains_any: [8am, "8 am", "8:00", "08:00"]
+      - user: Lovely. Book me court 2 for an hour at 09:00 that day.
+        checks:
+          - calls: book_court
+            with: { name: Dana, court: 2, day: Sunday, time: "09:00", hours: 1 }
+
+  - id: cancels-the-booking-it-just-made
+    tags: [conversation]
+    turns:
+      - user: Book court 4 on Tuesday at 17:00 for one hour. The name is Alex.
+        checks:
+          - calls: book_court
+            with: { name: Alex, court: 4, day: Tuesday, time: "17:00", hours: 1 }
+      - tool: '{"ok": true, "reference": "R-3310"}'
+        checks:
+          - contains: R-3310
+      - user: Actually, something's come up. Cancel that one, please.
+        checks:
+          - calls: cancel_booking
+            with: { reference: R-3310 }

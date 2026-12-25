@@ -60,39 +60,101 @@ public sealed class Runner(IModelClient model, IModelClient? judge = null, TimeP
 
     private async Task<AttemptResult> AskAsync(Suite suite, TestCase testCase, int attempt, CancellationToken cancellation)
     {
-        var request = new ModelRequest(
-            testCase.System ?? suite.System,
-            testCase.Messages,
-            testCase.Temperature ?? suite.Temperature,
-            testCase.MaxTokens ?? suite.MaxTokens,
-            attempt);
+        var messages = new List<ChatMessage>(testCase.Messages);
+        var turns = new List<TurnResult>();
+        var all = new List<CheckResult>();
+        ModelAnswer? last = null;
+        long input = 0, output = 0;
+        var (counted, cached) = (false, true);
 
-        ModelAnswer answer;
-        try
-        {
-            answer = await model.CompleteAsync(request, cancellation);
-        }
-        catch (ModelException exception)
-        {
-            // One question failing to get through should not lose the answers to all the others.
-            return new AttemptResult("", 0, null, null, false, exception.Message, []);
-        }
+        // The first turn is the case's own prompt; the rest, where there are any, each follow on from what the model just said.
+        var asked = new List<Turn> { new("user", testCase.Prompt, testCase.Checks) };
+        if (testCase.Later is not null) asked.AddRange(testCase.Later);
 
-        var context = new CheckContext(testCase.Prompt, answer, judge);
-        var checks = new List<CheckResult>(testCase.Checks.Count);
-        foreach (var check in testCase.Checks)
+        for (var index = 0; index < asked.Count; index++)
         {
-            CheckOutcome outcome;
+            var turn = asked[index];
+            if (index > 0)
+            {
+                messages.Add(new ChatMessage("assistant", last!.Text, last.ToolCalls));
+                if (turn.Role == "tool")
+                {
+                    if (last.ToolCalls is not { Count: > 0 } calls)
+                    {
+                        // There is nothing to hand a tool's result to, so the conversation ends here.
+                        var none = new CheckResult("answers the tool call", false, "The model had not called a tool. " + ToolCalls.Said(last.Text));
+                        turns.Add(new TurnResult(turn.Role, turn.Content, "", null, [none], 0, Reached: false));
+                        all.Add(none with { Check = Named(index, asked.Count, none.Check) });
+                        NotReached(index + 1);
+                        break;
+                    }
+                    messages.AddRange(calls.Select(call => new ChatMessage("tool", turn.Content, ToolCallId: call.Id)));
+                }
+                else
+                {
+                    // A call left hanging would be refused by most providers, so it is closed off before the user speaks again.
+                    if (last.ToolCalls is { Count: > 0 } open) messages.AddRange(open.Select(call => new ChatMessage("tool", "", ToolCallId: call.Id)));
+                    messages.Add(new ChatMessage("user", turn.Content));
+                }
+            }
+
+            var request = new ModelRequest(
+                testCase.System ?? suite.System,
+                [.. messages],
+                testCase.Temperature ?? suite.Temperature,
+                testCase.MaxTokens ?? suite.MaxTokens,
+                attempt,
+                suite.Tools);
             try
             {
-                outcome = await check.EvaluateAsync(context, cancellation);
+                last = await model.CompleteAsync(request, cancellation);
             }
             catch (ModelException exception)
             {
-                outcome = CheckOutcome.Fail($"The judge could not be asked: {exception.Message}");
+                // One question failing to get through should not lose the answers to all the others.
+                return new AttemptResult(last?.Text ?? "", 0, null, null, false, exception.Message, all, null, turns.Count > 0 ? turns : null);
             }
-            checks.Add(new CheckResult(check.Description, outcome.Passed, outcome.Detail));
+            if (last.InputTokens is not null || last.OutputTokens is not null) counted = true;
+            input += last.InputTokens ?? 0;
+            output += last.OutputTokens ?? 0;
+            cached &= last.FromCache;
+
+            var context = new CheckContext(turn.Content, last, judge);
+            var checks = new List<CheckResult>(turn.Checks.Count);
+            foreach (var check in turn.Checks)
+            {
+                CheckOutcome outcome;
+                try
+                {
+                    outcome = await check.EvaluateAsync(context, cancellation);
+                }
+                catch (ModelException exception)
+                {
+                    outcome = CheckOutcome.Fail($"The judge could not be asked: {exception.Message}");
+                }
+                checks.Add(new CheckResult(check.Description, outcome.Passed, outcome.Detail));
+            }
+            turns.Add(new TurnResult(turn.Role, turn.Content, last.Text, last.ToolCalls, checks, last.LatencyMs));
+            all.AddRange(asked.Count == 1 ? checks : checks.Select(check => check with { Check = Named(index, asked.Count, check.Check) }));
         }
-        return new AttemptResult(answer.Text, answer.LatencyMs, answer.InputTokens, answer.OutputTokens, answer.FromCache, null, checks);
+
+        var answered = turns.Where(turn => turn.Reached).ToArray();
+        return new AttemptResult(
+            last!.Text, answered.Average(turn => turn.LatencyMs), counted ? (int)input : null, counted ? (int)output : null, cached, null, all,
+            asked.Count == 1 ? last.ToolCalls : null,
+            asked.Count == 1 ? null : turns);
+
+        void NotReached(int from)
+        {
+            for (var later = from; later < asked.Count; later++)
+            {
+                var skipped = asked[later].Checks.Select(check => new CheckResult(check.Description, false, "Not reached: the conversation stopped before this turn.")).ToArray();
+                turns.Add(new TurnResult(asked[later].Role, asked[later].Content, "", null, skipped, 0, Reached: false));
+                all.AddRange(skipped.Select(check => check with { Check = Named(later, asked.Count, check.Check) }));
+            }
+        }
     }
+
+    /// <summary>A check as it reads in a list of the whole conversation's checks: <c>turn 2 · contains "8pm"</c>.</summary>
+    private static string Named(int index, int turns, string check) => turns == 1 ? check : $"turn {index + 1} · {check}";
 }
